@@ -1,0 +1,631 @@
+% !TeX program = xelatex
+% Compile twice with XeLaTeX. The experimental data are embedded below.
+\documentclass[11pt,a4paper]{article}
+\usepackage[top=22mm,bottom=20mm,left=23mm,right=23mm,headheight=15pt]{geometry}
+\usepackage{fontspec,xeCJK,amsmath,amssymb,booktabs,array,xcolor,fancyhdr,titlesec,pgfplots,hyperref}
+\IfFontExistsTF{SimSun}{%
+  \setCJKmainfont[BoldFont=Microsoft YaHei Bold]{SimSun}%
+  \setCJKsansfont{Microsoft YaHei}%
+  \setCJKmonofont{SimSun}%
+}{%
+  \setCJKmainfont[BoldFont=FandolSong-Bold]{FandolSong-Regular}%
+  \setCJKsansfont{FandolHei-Regular}%
+  \setCJKmonofont{FandolSong-Regular}%
+}
+\definecolor{ink}{HTML}{172A35}
+\definecolor{accent}{HTML}{165C68}
+\definecolor{muted}{HTML}{465966}
+\definecolor{wash}{HTML}{EDF4F5}
+\definecolor{cpuplot}{HTML}{286C8E}
+\definecolor{gpuplot}{HTML}{197C69}
+\definecolor{prangeplot}{HTML}{A35A24}
+\usetikzlibrary{arrows.meta,positioning}
+\pgfplotsset{compat=1.17,
+  report plot/.style={
+    axis line style={ink!55},
+    tick style={ink!55},
+    tick label style={font=\small},
+    label style={font=\small},
+    grid style={ink!13},
+    legend style={draw=none,fill=none,font=\small},
+    axis background/.style={fill=wash!42},
+    every axis plot/.append style={line width=.8pt}
+  }
+}
+\DeclareRobustCommand{\sectionword}{\ifcase\value{section}\or 一\or 二\or 三\or 四\or 五\or 六\or 七\fi}
+\hypersetup{colorlinks=true,allcolors=accent,pdftitle={伴随式译码报告}}
+\titleformat{\section}{\Large\bfseries\color{ink}}{\sectionword、}{0.1em}{}
+\titleformat{\subsection}{\large\bfseries\color{ink}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{14pt}{7pt}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{muted}信息论与编码理论基础}
+\fancyhead[R]{\small\color{muted}伴随式译码报告}
+\fancyfoot[C]{\small\color{muted}\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\linespread{1.10}
+\raggedbottom
+\color{ink}
+\newcommand{\wt}{\operatorname{wt}}
+\newcommand{\keybits}{\pi_\ell}
+\newcommand{\tabtitle}[2]{%
+  \par\smallskip\refstepcounter{table}\label{#1}%
+  {\small\bfseries 表 \thetable\quad #2}\par\smallskip}
+\newcommand{\figtitle}[1]{%
+  \par\noindent\refstepcounter{figure}{\small\bfseries 图 \thefigure\quad #1}\par\smallskip}
+\newcommand{\intro}[1]{%
+  \par\smallskip\begingroup\setlength{\fboxsep}{9pt}%
+  \noindent\colorbox{wash}{\begin{minipage}{\dimexpr\linewidth-2\fboxsep\relax}
+  #1\end{minipage}}\endgroup\par\smallskip}
+\newcommand{\blankcell}{\textemdash}
+
+\begin{document}
+
+
+{\small\color{accent}\bfseries 课程实验报告\par}
+\vspace{4pt}
+{\fontsize{27}{33}\selectfont\bfseries 伴随式译码报告\par}
+{\small\color{muted}实验记录更新至 2026 年 12 月 6 日\par}
+\vspace{6pt}
+
+
+\intro{\textbf{摘要}\quad
+伴随式译码要求从校验矩阵中选出少量列，使它们的异或等于给定目标。
+我们在公开二元码实例上建立 Prange 基线，并行实现 Stern 型双列表搜索，
+并用固定工作量计时、同档轮率和归档解的复核衡量实现效果。}
+
+\section{问题与实验范围}
+
+设二元线性码为 \(C=\ker H\)，其中满行秩校验矩阵
+\(H\in\mathbb F_2^{m\times n}\)，\(m=n-k\)。若码字 \(c\in C\) 受到错误向量
+\(e\) 的扰动，接收向量 \(r=c\oplus e\) 的伴随式为
+\(s=Hr=Hc\oplus He=He\)。因此实验的输入为 \(H,s\) 和重量上限 \(w\)，目标是寻找
+\(e\in\mathbb F_2^n\) 满足
+\[
+  He=s,\qquad \wt(e)\le w .
+\]
+
+\textbf{伴随式判据。}
+两个向量 \(x,y\) 有相同的伴随式，当且仅当它们的差 \(x\oplus y\) 是码字。
+因为 \(Hx=Hy\) 等价于 \(H(x\oplus y)=0\)，也就等价于 \(x\oplus y\in C\)。
+具体到验解，\(He\) 是 \(e\) 中每个置一位置对应列的异或。
+例如，列 \((1,0,1)^{\mathsf T}\) 与 \((0,1,1)^{\mathsf T}\) 的异或为
+\((1,1,0)^{\mathsf T}\)。若目标就是这个向量且 \(w\ge 2\)，选择这两列即构成合法解。
+
+\textbf{复杂性定理。}
+一般二元线性码的伴随式译码判定问题是 NP 完全的。
+给出候选 \(e\) 之后，检查方程和重量所需的时间是多项式级的。
+NP 难性可由三元集合精确覆盖看出。把 \(3q\) 个元素对应到矩阵的行，
+每个三元子集对应一列，把目标设为全一向量，重量上限设为 \(q\)。
+列的异或为全一意味着每个元素至少出现一次，选至多 \(q\) 列又最多产生 \(3q\) 次出现。
+于是必须选恰好 \(q\) 列，而且每个元素恰好出现一次。这正是精确覆盖。
+归约产生的方程可同步消元，删除冗余行即可得到满行秩形式，有矛盾的输入直接判否。
+该定理刻画一般输入的最坏情况，固定码率实例上的实际耗时由下面的实验给出。\cite{course,bmt}
+
+\textbf{实验实例。} 挑战档位记为 \texttt{SD\_n\_0}，其中 \(k=n/2\)。
+实例给出 \(M\)、\(s\) 和 \(w\)，读入时补回 \(H=[I_m\mid M^{\mathsf T}]\) 的单位阵。
+解里的第 \(j\) 个字符对应第 \(j\) 个列坐标，坐标从 0 开始。\cite{course,challenge}
+
+\textbf{本组完成的工作。}
+先用课程的单线程 Prange 跑通实例读取、求解和验解，建立基线。
+随后按 Stern 的窗口碰撞法实现 14 线程 C++ 双列表求解器，并用 OpenCL 实现同一搜索框架的 GPU 版本。
+各版返回的解都交由同一个校验器验证。后文依次说明单线程如何降低每轮代价、
+双列表如何改变搜索范围、CPU 与 GPU 如何分摊搜索，再用逐档记录检验这些做法。
+
+\clearpage
+
+\section{从 Prange 抽样到 Stern 双列表译码}
+
+\subsection{随机取列与二元消元}
+
+Prange 每轮均匀抽取 \(m\) 个列坐标 \(J\)，把其余坐标置零，然后在二元域上解 \(H_Jx=s\)。
+若 \(H_J\) 奇异或 \(\wt(x)>w\)，便重新抽列。否则将 \(x\) 写回 \(J\)。
+每次抽样计一轮，包括抽到奇异方阵的情况。\cite{prange}
+
+每个可逆基只给出一个候选，且候选支撑完全落在 \(J\) 中。
+课程原版把二元行压成 Python 整数，用逐行异或做 Gauss--Jordan 消元。
+按标量二元运算计，稠密消元的单轮代价约为 \(O(m^3)\)。
+
+\subsection{固定工作量的计时对照}
+
+组员的优化版保持单线程，沿用原版的抽样顺序和主元规则。它缓存位转置掩码，
+用分块位交换把列转为行，把右端项打包到行整数中，并在回填坐标前以
+\texttt{bit\_count()} 检查解重。固定 \texttt{SD\_150\_0}、求解种子 1，
+两版各做三次 \(10{,}000\) 轮的测量，均未命中。
+初稿记录的中位耗时由 \(15.5390\) 秒降至 \(6.4973\) 秒，计时覆盖求解函数。在 \(n=140\)、种子 3 的对照中，两版都在第 \(1{,}876\) 轮返回同一个解。
+
+
+\figtitle{Prange 固定 10,000 轮的中位耗时}
+\begin{center}
+\begin{minipage}[c]{.59\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  report plot,width=.98\linewidth,height=4.4cm,
+  ybar,bar width=25pt,
+  ylabel={中位耗时（秒）},
+  symbolic x coords={base,fast},xtick=data,xticklabels={课程原版,优化版},
+  ymin=0,ymax=18.5,ytick={0,5,10,15},
+  enlarge x limits=.6,ymajorgrids,
+  nodes near coords={\pgfmathprintnumber[fixed,precision=4,zerofill]{\pgfplotspointmeta}},
+  every node near coord/.append style={font=\scriptsize,text=ink},
+]
+\addplot[draw=cpuplot,fill=cpuplot!67] coordinates {(base,15.5390) (fast,6.4973)};
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{.35\linewidth}
+{\Large\bfseries\color{accent}\(2.39\times\)\par}
+{\small 同等轮数下的吞吐量倍数。\par}
+\vspace{3pt}
+{\footnotesize\color{muted}同一实例和种子下各测三次，均完整执行 \(10{,}000\) 轮。\par}
+\end{minipage}
+\end{center}
+
+
+\subsection{实际迭代数与课程工具的两种期望}
+
+若目标是找回某个指定的重量 \(w\) 的错误，工具按其全部落入 \(J\) 的概率估计
+\(E_A=\binom{n}{w}/\binom{m}{w}\)。
+若接受任一合法解，工具在可逆且局部解近似均匀的模型下，以汉明球体积估计
+\(E_B=2^m/\sum_{j=0}^{\min(w,m)}\binom{m}{j}\)。
+\(n=160\) 的一次命中用了 \(172{,}218\) 轮，约为 \(E_B\) 的 \(2.18\) 倍，
+\(n=200\) 的 \(8{,}119\) 轮则约为 \(E_B\) 的 \(0.019\) 倍。
+首解受随机种子影响，实测还计入奇异抽样，限时未命中也会消耗轮数。\cite{course}
+
+\tabtitle{tab:expected}{实测轮数与课程工具的两种估计}
+\begin{center}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrrrrr@{}}
+\toprule
+\(n\) & \(w\) & 实测轮数 & \(\log_2 E_A\) & \(\log_2 E_B\) & \(E_B\)（约） & 实测 / \(E_B\)\\
+\midrule
+60 & 10 & 272 & 11.3 & 4.3 & 20 & 13.428\\
+100 & 14 & 3,603 & 15.5 & 9.6 & 769 & 4.688\\
+140 & 19 & 1,876 & 21.0 & 13.6 & 12,045 & 0.156\\
+160 & 21 & 172,218 & 23.2 & 16.3 & 79,079 & 2.178\\
+180 & 24 & 4,117 & 26.6 & 17.5 & 183,452 & 0.022\\
+200 & 27 & 8,119 & 29.9 & 18.7 & 426,220 & 0.019\\
+\bottomrule
+\end{tabular*}
+\end{center}
+{\small\color{muted}
+实测取初稿记录的代表运行。期望和比值按课程工具公式计算，比值在舍入前计算。
+Prange 高于 \(n=200\) 的三档尝试均限时未命中，
+其中 \(n=210\) 在种子 0 下约 180 秒做了 \(151{,}291\) 轮。\par}
+
+\clearpage
+
+
+
+\subsection{Stern 如何用双列表搜索基外误差}
+
+前面的位运算优化缩短了 Prange 的单轮时间，但每个可逆基仍只给出一个候选。
+如果真实误差有一位落在基外，这一轮就无法恢复它。Stern 的办法是把基外位置分成两半，
+从每半选出少量位置，再要求基内指定窗口上的残量为零。这个条件让左右列表可以按窗口值配对：
+一次选基就能检验多种误差分布，代价是每轮都要建表、查表。\cite{prange,stern}
+
+Stern 原文研究低重量码字；本实验要满足给定的伴随式 \(s\)。因此我们把变换后的目标并入
+右表的查询键，使一次碰撞恰好表示四个所选列在窗口上补齐了目标。
+设 \(B=H_J\) 是可逆基，\(t=B^{-1}s\)，\(a_i=B^{-1}h_i\) 是变换后的列。
+基础配置把基外列分成左右两组，每侧选两列。固定这四个位置后，基上的补偿向量为
+\[
+  z=t\oplus a_i\oplus a_j\oplus a_u\oplus a_v,
+  \qquad \wt(e)=4+\wt(z).
+\]
+设 \(\keybits\) 取低 \(\ell\) 位。左侧以 \(\keybits(a_i\oplus a_j)\) 为键建表，
+右侧计算 \(\keybits(t\oplus a_u\oplus a_v)\) 并查询对应的桶。
+两个键相等，意味着 \(z\) 的窗口位全为零。程序只对这些匹配计算完整重量。
+\(n=400\) 时，两侧各有 \(\binom{100}{2}=4{,}950\) 个列对。
+用 13 位键查 \(8{,}192\) 个桶，就可以跳过所有键不同的左右组合。
+
+设左右列表大小为 \(N_L,N_R\)，共有 \(2^\ell\) 个桶。
+全比较需要检查 \(N_LN_R\) 个左右组合。分桶后，首先清空桶、写入 \(N_L\) 个左对、
+查询 \(N_R\) 个右对，再对同键的组合计重。若把键近似看作独立均匀分布，
+同键组合的期望数为 \(N_LN_R/2^\ell\)。在 \(n=400\) 的配置下，
+这个模型给出每轮约 \(2{,}991\) 个同键组合，全比较则有 \(24{,}502{,}500\) 个。
+这是对候选规模的估计，实际轮次还取决于各桶的占用和实现的留存策略。
+
+找到通过重量门槛的组合后，程序把四个所选列的位置和 \(z\) 中置一的基位置映射回
+原矩阵的列坐标，再用原始 \(H,s\) 复核。更换基会改变四列与基残量的分工，
+使后续轮次覆盖其他支撑组合。
+
+\subsection{增量换基与 CPU 多线程搜索}
+
+双列表决定一轮检查哪些候选。我们的实现还利用相邻轮次只替换少数基列这一点，复用上一轮的坐标。
+设新列在当前基中的坐标为 \(c\)，要替换基的第 \(r\) 列，需有 \(c_r=1\)。
+记 \(u_r\) 为第 \(r\) 个单位向量。换基前坐标为 \(x\) 的列，在新基中的坐标为
+\[
+  x'=x\oplus x_r(c\oplus u_r).
+\]
+这是因为只有第 \(r\) 个基向量改变，且 \(c_r=1\) 让该位置的系数保持不变。
+因此 \(x_r=0\) 的列原样保留，其余列与伴随式按同一规则更新，
+每轮可用几次列交换代替从头消元。实现还同步交换基内外索引，以便最后还原解。
+
+\textbf{CPU 把整轮搜索分给不同线程。}
+\texttt{stern.cpp} 启动 14 个线程，各自保有一份基、伴随式及桶表，
+线程 \(i\) 以启动种子加 \(i\) 初始化随机数生成器。
+每列用四个 64 位字保存，异或生成残量后逐字用 \texttt{popcount} 计重。
+每个线程负责自己的换基、建表、查表和重建，同键左对沿桶内链表逐个检查。
+线程首次命中时通过原子标志发布结果，其他线程在下一次检查标志时退出。
+
+14 线程双列表在 \(n=380\) 找到重量为 48 的解，通过原始伴随式校验，命中用时
+\(78.7735\) 秒。这是本组 CPU 的最高已验证档。在 \(n=390\) 的两次 CPU 尝试中，
+合计约 330 秒仍未命中。此时每个线程仍要独自处理一轮中的数千个列对，
+这些可以独立进行的查询构成了移植到 GPU 的直接动机。
+
+\clearpage
+
+\section{列对并行与高码长持续搜索}
+
+\subsection{把一次搜索映射到工作组与工作项}
+移植时保留 Stern 的窗口匹配与残量判重，把同一侧列对之间的独立计算分给多个工作项。主机预先生成左右列对的索引，上传初始坐标和索引表。每次提交 512 个工作组，
+组间拥有各自的局部状态，可以独立搜索。组内的 256 个工作项共享当前基坐标和桶表，
+按索引分摊列更新、左对建表及右对查询。不同组由设备调度，组内的阶段依赖由屏障处理。\cite{opencl}
+
+\textbf{为什么使用 OpenCL。}
+移植时，Windows 已能通过 \texttt{OpenCL.dll} 枚举到 RTX 4060 Laptop GPU，
+当时的命令行未找到 CUDA 编译器 \texttt{nvcc}。
+我们选用已有的 OpenCL 1.2 计算接口，用 Python 标准库 \texttt{ctypes} 调用驱动，
+并由 \texttt{clBuildProgram} 在程序启动时编译 OpenCL C 内核。
+这样可以沿用现有的 Python 调度和验解流程。CUDA 也是该显卡可用的开发路线，
+若走 CUDA C/C++ 则需准备相应工具链。报告中的 GPU 实测数据对应 OpenCL 版本。\cite{opencl,cuda}
+
+\figtitle{OpenCL 一批搜索的主机与设备分工}
+\begin{center}
+\begin{tikzpicture}[
+  flow/.style={-{Stealth[length=2.3mm]},draw=accent,semithick},
+  box/.style={draw=accent!65,fill=wash,rounded corners=2pt,align=center,
+    minimum height=10mm,text width=35mm,font=\small},
+  report stage/.style={draw=accent!55,rounded corners=2pt,align=center,
+    minimum height=11mm,text width=31mm,font=\small},
+  node distance=7mm,
+]
+\node[box] (submit) {主机准备输入\\提交一批内核};
+\node[box,right=of submit,text width=48mm] (groups) {512 个工作组\\每组各做 32 轮};
+\node[box,right=of groups] (readback) {主机读回结果\\验解或提交下一批};
+\draw[flow] (submit) -- (groups);
+\draw[flow] (groups) -- (readback);
+\node[below=4mm of groups,font=\small\bfseries,text=accent] (detail) {单个工作组的 256 个工作项};
+\node[report stage,below=5mm of detail,xshift=-54mm] (basis) {协作更新\\基坐标};
+\node[report stage,right=of basis] (left) {分摊清桶、同步\\再写入左对};
+\node[report stage,right=of left] (sync) {组内屏障\\等待左表完成};
+\node[report stage,right=of sync] (check) {并行查询右对\\检查残量重量};
+\draw[flow] (basis) -- (left);
+\draw[flow] (left) -- (sync);
+\draw[flow] (sync) -- (check);
+\end{tikzpicture}
+\end{center}
+
+\textbf{哪些矩阵操作可以并行。}
+确定换入的列和主元后，各工作项可同时对不同打包列及伴随式执行条件异或。
+下一次交换依赖本次更新后的坐标，组内用屏障同步。列对处理也可并行，
+左对分摊写桶，左表就绪后右对各自查桶并计重。
+
+\textbf{批处理怎样影响计数。}
+以 \(n=400\) 的基础配置为例，每组有 \(4{,}950\) 个右对。
+工作项按步长 256 取各自的右对，所以每项约查 19 或 20 次桶。
+一个工作项命中后用全局原子操作取得写入权。内核仍完成该批，
+主机在批末接收向量并验解。因此一个完整批次计
+\(512\times 32=16{,}384\) 个工作组轮，包括命中所在批次。
+
+\textbf{每桶只留一个左对的代价。}
+13 位桶键对应 \(8{,}192\) 个槽，仅 32 位槽表就占每组 32 KiB 局部内存。
+计入打包列与索引数组，源码声明的每组局部数组合计约 42.6 KiB。
+多个左对若写同一桶，原子交换后只有一个留下。右侧因此可常数次访问桶槽，
+但同键的其他左对可能包含合法解。CPU 保留整条链，GPU 省去了链表遍历。
+每轮覆盖差异与组内同步、写桶竞争一起影响实测轮率。
+
+\textbf{交接版的扩展窗口与随机换基。}
+匹配后，窗口内的基残量为零。把这些位置对应的 13 个单位列分到左右列表，
+就允许四个显式选择覆盖窗口里的基位置，所选位置仍与残量支撑互斥，故继续按
+\(4+\wt(z)\) 计重。主机还在首批和此后每隔 128 批，重排列并重新选出独立基，
+再把新坐标上传给设备。\(n=410\) 的成功配置同时启用了这两项，现有记录来自组合配置。
+
+\textbf{显卡利用率。}
+搜索期间的 \texttt{nvidia-smi} 快照在 \(n=420\) 记录到 98\%，在 \(n=450\) 两次记录到 99\%。
+这些读数表示各采样窗口内几乎一直有内核在运行。SM 上的活跃线程束占用率、
+运算吞吐量和显存带宽需要各自的硬件计数器评估。\cite{nvsmi}
+
+\clearpage
+
+\subsection{同档吞吐量与持续搜索}
+现有 CPU 版本把并行单位设为整轮搜索，每个线程仍要依次处理一轮中的数千个列对。
+以 \(n=400\) 为例，左表建好后，\(4{,}950\) 个右对可以各自查桶和判重。
+GPU 既能安排多个工作组搜索不同的基，又能让组内多个工作项并行处理这些列对，
+因而能在相同时间内完成更多轮。两个版本曾并用，其中 \(n=370\) 由 GPU 解出。
+从 \(n=390\) 起，成功记录均来自 GPU。
+
+
+\figtitle{同档已结束尝试的 CPU 与 GPU 搜索轮率}
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  report plot,width=.97\linewidth,height=7.2cm,
+  ybar=3pt,bar width=18pt,
+  xlabel={码长 \(n\)},ylabel={百万轮/秒},
+  symbolic x coords={370,390,400,410},xtick=data,
+  ymin=0,ymax=3.2,ytick={0,.5,1,1.5,2,2.5,3},
+  enlarge x limits=.15,ymajorgrids,
+  legend columns=2,legend style={at={(.02,.97)},anchor=north west,column sep=5pt},
+  nodes near coords={\pgfmathprintnumber[fixed,precision=3,zerofill]{\pgfplotspointmeta}},
+  every node near coord/.append style={font=\scriptsize,text=ink},
+]
+\addplot[draw=cpuplot,fill=cpuplot!74] coordinates {(370,.208) (390,.203) (400,.191) (410,.132)};
+\addlegendentry{CPU（14 线程）}
+\addplot[draw=gpuplot,fill=gpuplot!72] coordinates {(370,2.453) (390,2.295) (400,2.174) (410,1.866)};
+\addlegendentry{GPU（512 工作组）}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+{\small\color{muted}
+轮率为该设备的总轮数除以总耗时，汇总成功和限时未命中的已结束记录。
+\(n=410\) 使用阶段报告冻结的早期尝试，GPU 样本含不同窗口配置。\par}
+
+
+在 \(n=400\) 上，14 线程 CPU 的两次限时尝试合计 \(810.0020\) 秒，均未找到解。
+GPU 在 \(232.4316\) 秒命中。约 \(11.4\) 倍的轮率支持把长时间搜索转向 GPU。
+首解耗时还取决于各轮覆盖的候选和随机命中情况。
+两种实现每轮检查的同桶候选数不同，而且 CPU 在这档没有观测到首解。
+
+\(n=450\) 上还测了内核常量化。在编译时传入矩阵行数，
+让编译器简化内层换基循环的取模。聊天中记录了两组配对种子、每次 8 秒的短测，
+平均轮率由约 \(140.3\) 万升至 \(141.9\) 万轮/秒，提升约 \(1.2\%\)。
+该轮率对照用于评估此项改动，首解耗时需要多次长跑才能比较。
+
+讨论中参考的 \(n=580\) 官网记录采用两层 BJMM 类译码器和 40 块 GH200，
+用时约 2 小时 50 分钟。该纪录给出了更大实例上的算法和硬件条件，
+本实验的测量则对应一块 RTX 4060 Laptop GPU 上的双列表实现。\cite{record580}
+
+后续长跑由 \texttt{continue\_search.py} 按档调度。每段给一个求解种子和 600 秒预算。
+到时未命中就记录该种子的日志并换种子，命中后先复核、归档，再进入下一档。
+恢复运行时会跳过已有未命中日志的种子。
+例如，\(n=420\) 的连续搜索日志在成功的 \(277.0352\) 秒之前还记录了 15 段各约 600 秒的未命中运行。
+
+\subsection{下一档应先测什么}
+
+在 \(n=460\) 上固定设备、实例和时间预算，用多组种子分别测单桶保留一个与多个左对。
+记录每秒完整判重的候选数、同键候选覆盖率和限时命中比例，
+据此判断增加桶容量能否抵消它带来的存储与同步开销。
+
+\clearpage
+
+\section{逐档实验结果}
+
+\figtitle{逐档成功运行的耗时}
+\begin{center}
+\begin{tikzpicture}
+\begin{semilogyaxis}[
+  report plot,width=.97\linewidth,height=4.9cm,
+  xlabel={码长 \(n\)},ylabel={成功运行耗时（秒）},
+  xmin=49,xmax=465,ymin=.0006,ymax=1600,
+  xtick={60,100,150,200,250,300,350,400,450},
+  ytick={.001,.01,.1,1,10,100,1000},
+  yticklabels={0.001,0.01,0.1,1,10,100,1000},
+  grid=major,
+  legend columns=3,
+  legend style={at={(.5,1.03)},anchor=south,column sep=8pt},
+]
+\addplot[only marks,mark=triangle*,mark size=2.5pt,prangeplot] coordinates {(60,0.0550) (70,0.0050) (80,0.1473) (90,0.2356) (100,2.4362) (110,1.3384) (120,0.1526) (130,0.8441) (140,2.5027) (150,5.5749) (160,126.7847) (180,3.8124) (190,26.5218) (200,8.8533)};
+\addlegendentry{Prange}
+\addplot[only marks,mark=*,mark size=2.1pt,cpuplot] coordinates {(70,0.0011668) (80,0.0011972) (90,0.001153) (100,0.0009162) (110,0.0010432) (120,0.0010575) (130,0.0010464) (140,0.0012081) (150,0.0012906) (160,0.0009881) (170,0.0021382) (180,0.0019033) (190,0.0013262) (200,0.0019563) (210,0.0012202) (220,0.0025017) (230,0.0048388) (240,0.0745486) (250,0.411621) (260,0.218929) (270,1.26016) (280,0.468137) (290,0.598689) (300,0.0590007) (310,0.556324) (320,7.36997) (330,55.6125) (340,15.6794) (350,85.0927) (360,63.3527) (380,78.7735)};
+\addlegendentry{双列表 CPU}
+\addplot[only marks,mark=square*,mark size=2.5pt,gpuplot] coordinates {(370,142.5895) (390,115.6862) (400,232.4316) (410,282.3123) (420,277.0352) (430,143.7885) (440,480.5188) (450,570.4699)};
+\addlegendentry{双列表 GPU}
+\end{semilogyaxis}
+\end{tikzpicture}
+\end{center}
+{\small\color{muted}每个点是一条成功记录，纵轴为对数刻度。Prange 与双列表在不同机器上测量。\par}
+
+
+\tabtitle{tab:small}{码长 60 至 200 的 Prange 与 CPU 双列表结果}
+{\small
+\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.12}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrlrrrrrrc@{}}
+\toprule
+& & \multicolumn{4}{c}{单线程 Prange} & \multicolumn{3}{c}{14 线程 CPU 双列表} & \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-9}
+\(n\)&\(w\)&版 / 种子&轮数&秒&解重&轮数&秒&解重&校验\\
+\midrule
+60 & 10 & 原 / 0 & 272 & 0.0550 & 10 & \blankcell & \blankcell & \blankcell & 通过 \\
+70 & 11 & 原 / 0 & 15 & 0.0050 & 11 & 1 & 0.0012 & 10 & 通过 \\
+80 & 12 & 原 / 0 & 353 & 0.1473 & 11 & 19 & 0.0012 & 11 & 通过 \\
+90 & 13 & 原 / 0 & 439 & 0.2356 & 13 & 3 & 0.0012 & 13 & 通过 \\
+100 & 14 & 原 / 0 & 3,603 & 2.4362 & 14 & 1 & 0.0009 & 14 & 通过 \\
+110 & 16 & 原 / 0 & 1,681 & 1.3384 & 15 & 26 & 0.0010 & 14 & 通过 \\
+120 & 17 & 原 / 0 & 162 & 0.1526 & 17 & 36 & 0.0011 & 17 & 通过 \\
+130 & 18 & 原 / 0 & 729 & 0.8441 & 18 & 32 & 0.0010 & 18 & 通过 \\
+140 & 19 & 原 / 3 & 1,876 & 2.5027 & 19 & 181 & 0.0012 & 18 & 通过 \\
+150 & 20 & 优 / 2 & 8,584 & 5.5749 & 20 & 130 & 0.0013 & 20 & 通过 \\
+160 & 21 & 优 / 4 & 172,218 & 126.7847 & 21 & 32 & 0.0010 & 19 & 通过 \\
+170 & 23 & \blankcell & \blankcell & \blankcell & \blankcell & 1,063 & 0.0021 & 22 & 通过 \\
+180 & 24 & 优 / 2 & 4,117 & 3.8124 & 24 & 746 & 0.0019 & 24 & 通过 \\
+190 & 26 & 优 / 1 & 26,379 & 26.5218 & 25 & 131 & 0.0013 & 26 & 通过 \\
+200 & 27 & 优 / 0 & 8,119 & 8.8533 & 26 & 651 & 0.0020 & 27 & 通过 \\
+\bottomrule
+\end{tabular*}\par}
+{\small\color{muted}
+实例种子均为 0。原、优分别表示课程原版和组员优化版。
+双列表的启动种子均为 1001。校验栏覆盖该档有数值的记录。\par}
+
+
+\subsection{如何读同档的两条记录}
+
+在 \(n=200\) 上，优化 Prange 在第 \(8{,}119\) 轮得到重量 26 的解。
+CPU 双列表在累计 \(651\) 轮得到重量 27 的解。两者都在上限 \(w=27\) 内，
+说明同一个伴随式可以有多个合格解。Prange 的代表耗时为 \(8.8533\) 秒，
+CPU 双列表为 \(0.0020\) 秒。这些时间对应各自的算法、机器与一次命中记录。
+
+\(n=170\) 的 Prange 运行在种子 2、4 下分别达到 \(100{,}000\) 轮与 \(200{,}000\) 轮上限，均未命中。
+该档的合法解来自 CPU 双列表。\(n=60\) 另有一次 Prange 基线测量，
+同样在第 272 轮命中，耗时 \(0.0441\) 秒。
+
+\clearpage
+
+\section{逐档实验结果（续）}
+
+表~\ref{tab:large}中的 \(n=410\) 对应组内交接材料，后续归档已验证至 \(n=450\)。
+
+
+\tabtitle{tab:large}{码长 210 至 450 的双列表成功记录}
+{\small
+\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.07}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrlrrrrc@{}}
+\toprule
+\(n\)&\(w\)&设备&启动种子&累计轮数&成功耗时（秒）&解重&校验\\
+\midrule
+210 & 28 & CPU & 1001 & 44 & 0.0012 & 28 & 通过 \\
+220 & 29 & CPU & 1001 & 855 & 0.0025 & 29 & 通过 \\
+230 & 30 & CPU & 1001 & 2,364 & 0.0048 & 29 & 通过 \\
+240 & 31 & CPU & 1001 & 40,873 & 0.0745 & 31 & 通过 \\
+250 & 32 & CPU & 1001 & 196,738 & 0.4116 & 32 & 通过 \\
+260 & 33 & CPU & 1001 & 140,877 & 0.2189 & 31 & 通过 \\
+270 & 34 & CPU & 1001 & 716,803 & 1.2602 & 33 & 通过 \\
+280 & 35 & CPU & 1001 & 229,820 & 0.4681 & 35 & 通过 \\
+290 & 37 & CPU & 1001 & 264,830 & 0.5987 & 36 & 通过 \\
+300 & 38 & CPU & 1001 & 23,484 & 0.0590 & 38 & 通过 \\
+310 & 39 & CPU & 1001 & 195,534 & 0.5563 & 39 & 通过 \\
+320 & 40 & CPU & 1001 & 2,346,375 & 7.3700 & 40 & 通过 \\
+330 & 41 & CPU & 1001 & 15,099,654 & 55.6125 & 40 & 通过 \\
+340 & 42 & CPU & 13001 & 3,048,099 & 15.6794 & 42 & 通过 \\
+350 & 44 & CPU & 4001 & 20,196,404 & 85.0927 & 44 & 通过 \\
+360 & 45 & CPU & 4001 & 13,020,373 & 63.3527 & 45 & 通过 \\
+370 & 46 & GPU & 70001 & 349,732,864 & 142.5895 & 46 & 通过 \\
+380 & 48 & CPU & 9001 & 20,189,340 & 78.7735 & 48 & 通过 \\
+390 & 49 & GPU & 30001 & 265,486,336 & 115.6862 & 49 & 通过 \\
+400 & 50 & GPU & 60001 & 505,217,024 & 232.4316 & 50 & 通过 \\
+410 & 51 & GPU & 271101 & 513,327,104 & 282.3123 & 51 & 通过 \\
+420 & 52 & GPU & 271117 & 464,388,096 & 277.0352 & 52 & 通过 \\
+430 & 53 & GPU & 271118 & 232,521,728 & 143.7885 & 53 & 通过 \\
+440 & 54 & GPU & 271122 & 755,122,176 & 480.5188 & 54 & 通过 \\
+450 & 55 & GPU & 271105 & 917,667,840 & 570.4699 & 55 & 通过 \\
+\bottomrule
+\end{tabular*}\par}
+{\small\color{muted}
+CPU 为 14 线程，GPU 为 512 个工作组。CPU 累加线程轮数。
+GPU 以批数乘 \(512\times32\) 计数，包括命中所在的完整批次。\par}
+
+
+\subsection{成功耗时与总投入}
+
+在 \(n=400\) 上，GPU 命中运行用时 \(232.4316\) 秒，计入两次未命中的 CPU 尝试后，
+该档有记录的累计运行时间为 \(1{,}042.4336\) 秒。\(n=410\) 的 GPU 命中运行用时 \(282.3123\) 秒，
+计入 1 次 CPU 和 3 次 GPU 未命中后，累计为 \(3{,}821.3266\) 秒。
+
+首解时间受随机抽样影响。CPU 双列表在 \(n=290\) 的一次命中用时 \(0.5987\) 秒，
+在更大的 \(n=300\) 上则只用了 \(0.0590\) 秒。
+
+\clearpage
+
+\section{环境与复现}
+
+初稿的 Prange 对照在 Windows 10、CPython 3.14.0、
+AMD64 Family 25 Model 80 上单线程运行，只计求解函数。双列表实验使用
+Windows、Intel Core i9-14900HX、RTX 4060 Laptop GPU、GCC 13.2.0、
+Python 3.13.7 与 OpenCL 1.2。CPU 计入线程创建和回收。
+GPU 计入每批发射、结果回读以及计时段内的主机换基和校验，内核编译及初始缓冲区准备在计时段外。
+
+\subsection{分别解压并复核已归档的两个解}
+
+若使用初稿对应的两份交接包，可分别解压至独立目录。在 Prange 交接包中运行第一条，
+在 \(n=410\) 双列表交接包中运行第二条。初稿记录的校验结果分别为
+\texttt{wt=26 ACCEPT} 和 \texttt{wt=51 ACCEPT}。
+本次直接用课程原版重放了 Prange 档，双列表交接档则已与项目中的归档文件核对。
+{\small
+\begin{verbatim}
+python src/sd.py verify instances/SD_200_0 solution.txt
+python code/sd.py verify instances/SD_410_0 solution.txt
+\end{verbatim}
+}
+在项目根目录可校验交接档和新归档的 \(n=450\)，预期解重分别为 51 和 55。
+
+{\small
+\begin{verbatim}
+python code/sd.py verify code/search_results/SD_410_0 code/search_results/SD_410_0.sol
+python code/sd.py verify code/search_results/SD_450_0 code/search_results/SD_450_0.sol
+\end{verbatim}
+}
+
+\subsection{复跑 Prange 及查询期望}
+
+在项目根目录运行。第一条查询 \(n=200\) 的两种期望，第二条用课程原版复跑同一种子，
+预期第 \(8{,}119\) 轮命中。
+{\small
+\begin{verbatim}
+python code/sd.py show code/instances/SD_200_0
+python code/prange.py code/instances/SD_200_0 0 8119
+\end{verbatim}
+}
+
+\subsection{复跑 CPU 与 GPU 双列表}
+
+以下依次编译 C++、复跑 \(n=380\) 的 CPU 配置，并在 PowerShell 下复跑
+\(n=410\) 的 GPU 配置。同桶写入竞争会使 GPU 重跑的命中时间发生变化。
+
+{\footnotesize
+\begin{verbatim}
+g++ -std=c++17 -O3 -march=native -pthread -static code/stern.cpp -o stern.exe
+.\stern.exe code/search_results/SD_380_0 9001 14 180
+python code/stern_gpu.py code/search_results/SD_410_0 271101 512 600 `
+    --extend-window --shuffle-basis
+\end{verbatim}
+}
+
+\clearpage
+
+\section{附录-公开解核对与资料使用}
+
+\subsection{公开解逐位核对}
+
+本次对双列表的 39 份归档解逐一检查字符集、长度、解重及每个伴随式分量，全部通过。
+另按官网规则重新生成了 \(n=200,400,410,450\) 的实例，得到相同的矩阵及伴随式。
+课程还要求提交的解向量与官网记录有别。表~\ref{tab:public}列出逐位比对，坐标从 0 开始。\cite{course,record200,record400,record410,record450}
+
+\tabtitle{tab:public}{代表档的解向量与公开记录对照}
+\begin{center}
+\renewcommand{\arraystretch}{1.14}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+实现 & \(n\) & 本组 / 官网解重 & 官网记录 & 汉明距离 & 首个差异\\
+\midrule
+Prange（同种子重放） & 200 & 26 / 27 & 17 & 49 & 2\\
+GPU 双列表 & 400 & 50 / 50 & 37 & 76 & 1\\
+GPU 双列表 & 410 & 51 / 51 & 40 & 90 & 0\\
+GPU 双列表 & 450 & 55 / 54 & 41 & 95 & 10\\
+\bottomrule
+\end{tabular*}
+\end{center}
+
+\subsection{实验材料与 AI 使用记录}
+
+Prange 的优化说明和计时沿用组员初稿，
+其中 \(n=200\) 的轮数和解重已用课程原版同种子重放。
+双列表数据来自 \(n=410\) 交接包、阶段快照和后续归档日志。
+Codex 用于讨论算法、辅助实现与排查、汇总日志、复核解向量和重写排版。
+
+\subsection{参考文献与数据来源}
+
+{\small\renewcommand{\section}[2]{}
+
+\begin{thebibliography}{13}
+\setlength{\itemsep}{3pt}
+\bibitem{course} 暨南大学网络空间安全学院．《伴随式译码》课程大作业手册．2026 年 11 月，第 1--5 节．
+\bibitem{challenge} The Decoding Challenge Team. \href{https://decodingchallenge.org/syndrome}{Syndrome Decoding Problem}，问题定义、参数及文件格式．
+\bibitem{bmt} E. R. Berlekamp, R. J. McEliece, and H. C. A. van Tilborg. On the inherent intractability of certain coding problems. \emph{IEEE Transactions on Information Theory}, 24(3), 384--386, 1978. \href{https://doi.org/10.1109/TIT.1978.1055873}{DOI}.
+\bibitem{prange} E. Prange. The use of information sets in decoding cyclic codes. \emph{IRE Transactions on Information Theory}, 8(5), 5--9, 1962. \href{https://doi.org/10.1109/TIT.1962.1057777}{DOI}.
+\bibitem{stern} J. Stern. A method for finding codewords of small weight. \emph{Coding Theory and Applications}, LNCS 388, 106--113, 1989. \href{https://doi.org/10.1007/BFb0019850}{DOI}.
+\bibitem{opencl} Khronos Group. \href{https://registry.khronos.org/OpenCL/}{OpenCL 1.2 API and C Language Specification}，工作组、局部内存及原子操作．
+\bibitem{cuda} NVIDIA. \href{https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/index.html}{CUDA Installation Guide for Microsoft Windows}，开发工具及 CUDA 编译器．
+\bibitem{nvsmi} NVIDIA. \href{https://docs.nvidia.com/deploy/nvidia-smi/index.html#utilization}{NVIDIA System Management Interface}，GPU 利用率的采样定义．
+\bibitem{record200} The Decoding Challenge Team. \href{https://decodingchallenge.org/syndrome/record/17}{Record 17}，\(n=200\)，种子 0．
+\bibitem{record400} The Decoding Challenge Team. \href{https://decodingchallenge.org/syndrome/record/37}{Record 37}，\(n=400\)，种子 0．
+\bibitem{record410} The Decoding Challenge Team. \href{https://decodingchallenge.org/syndrome/record/40}{Record 40}，\(n=410\)，种子 0．
+\bibitem{record450} The Decoding Challenge Team. \href{https://decodingchallenge.org/syndrome/record/41}{Record 41}，\(n=450\)，种子 0．
+\bibitem{record580} M.-J. O. Saarinen. \href{https://decodingchallenge.org/syndrome/record/62}{Record 62}，\(n=580\)，算法、设备和运行时间，2026 年 11 月 24 日．
+\end{thebibliography}
+
+}
+
+\end{document}
